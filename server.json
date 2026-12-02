@@ -8,13 +8,13 @@
     "source": "github"
   },
   "websiteUrl": "https://rudrasamadhiya.github.io/expo-agent-kit/docs/bridge/",
-  "version": "0.3.2",
+  "version": "1.0.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "expo-mcp-bridge",
-      "version": "0.3.2",
+      "version": "1.0.0",
       "transport": {
         "type": "stdio"
       },

@@ -11,6 +11,7 @@
   <a href="https://www.npmjs.com/package/expo-mcp-bridge"><img alt="npm version" src="https://img.shields.io/npm/v/expo-mcp-bridge?style=flat-square&labelColor=0b0b0b&color=ff2da8"></a>
   <a href="https://github.com/Rudrasamadhiya/expo-mcp-bridge/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Rudrasamadhiya/expo-mcp-bridge/ci.yml?branch=main&style=flat-square&labelColor=0b0b0b&label=CI"></a>
   <a href="https://www.npmjs.com/package/expo-mcp-bridge"><img alt="node" src="https://img.shields.io/node/v/expo-mcp-bridge?style=flat-square&labelColor=0b0b0b&color=cbb3e8"></a>
+  <a href="https://github.com/Rudrasamadhiya/expo-mcp-bridge/actions/workflows/ci.yml"><img alt="macOS | Linux | Windows" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-cbb3e8?style=flat-square&labelColor=0b0b0b"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/npm/l/expo-mcp-bridge?style=flat-square&labelColor=0b0b0b&color=e34234"></a>
 </p>
 
@@ -69,7 +70,7 @@ npx expo-mcp-bridge init
 
 `react-native-view-shot` powers screenshots and ships with Expo Go; in a custom dev build, rebuild the client once after installing it. `init` writes your agent's MCP config, installs the agent skill and adds a guide to `AGENTS.md`.
 
-**Requirements:** Node.js 20 or newer on your computer · an Expo (or React Native) app · phone and computer on the same Wi-Fi.
+**Requirements:** macOS, Linux or Windows with Node.js 20 or newer (tested on all three in CI) · an Expo (or React Native) app · phone and computer on the same Wi-Fi.
 
 ## Quick start
 

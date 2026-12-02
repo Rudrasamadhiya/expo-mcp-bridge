@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0
+
+- **First stable release.** Tool names, arguments, the `<AgentBridge />` props and the CLI are now stable and follow semantic versioning.
+- Every MCP tool has a title and annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), so clients know which tools only read and which can change app state.
+- Tool descriptions now say what each tool returns, its side effects, when to use it instead of a similar tool, and document every argument with its default and range.
+- `app_batch` steps and `app_scroll` directions are validated up front with clear errors.
+- No breaking changes from 0.3.x.
+
 ## 0.3.2
 
 - Listed in the official MCP Registry as `io.github.Rudrasamadhiya/expo-mcp-bridge` (adds `mcpName` to package.json and a `server.json`).

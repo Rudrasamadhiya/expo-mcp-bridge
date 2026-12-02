@@ -15,14 +15,20 @@ const { version: VERSION } = createRequire(import.meta.url)('../package.json');
 const log = (...a) => process.stderr.write('[expo-mcp-bridge] ' + a.join(' ') + '\n');
 
 const target = {
-  ref: z.string().optional().describe('ref from the last snapshot, e.g. "e4"'),
-  testID: z.string().optional().describe('testID prop of the element'),
-  text: z.string().optional().describe('visible label/placeholder (exact match first, then contains)'),
+  ref: z.string().optional().describe('Element ref from the latest app_snapshot, e.g. "e4" (most reliable; refs change when the screen changes).'),
+  testID: z.string().optional().describe('The element\'s testID prop, e.g. "login-button".'),
+  text: z.string().optional().describe('Visible label or placeholder; exact match first, then case-insensitive contains.'),
 };
+const TARGET_NOTE = 'Pick the element with exactly one of ref, testID or text.';
 const after = {
-  snapshot: z.boolean().optional().describe('report the screen afterwards (default true)'),
-  full: z.boolean().optional().describe('full screen instead of a diff'),
+  snapshot: z.boolean().optional().describe('Report the screen after the action (default true). Set false to save tokens.'),
+  full: z.boolean().optional().describe('Return the full screen outline instead of only what changed (default false).'),
 };
+const RETURNS_ACTION = 'Returns a confirmation, what changed on screen (+ added, - removed lines), and any new JS errors or failed network requests the action caused.';
+
+// MCP tool annotations: tell clients what a tool does to the world.
+const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const act = (o = {}) => ({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, ...o });
 
 function text(s) {
   return { content: [{ type: 'text', text: s }] };
@@ -58,9 +64,14 @@ const fmtTime = (t) => new Date(t).toISOString().slice(11, 23);
 /** Register the app_* and device_* tools on an MCP server, backed by a connected Hub. */
 export function registerAppTools(server, hub) {
 
+  // ---------- connection and reading the screen ----------
   server.registerTool('app_status', {
-    description: 'Check whether the mobile app is connected and show device info. Call first.',
+    title: 'App connection status',
+    description: 'Check whether the Expo / React Native app is connected and on which device. Call this first in every session. '
+      + 'Waits up to about 6 s for the app to (re)connect. Returns one line per connected app: name, platform and OS version, Expo Go or dev build, window size and Expo SDK; the active one is marked with *. '
+      + 'If nothing is connected it returns setup steps (add <AgentBridge /> to the app, same Wi-Fi or adb reverse) instead of failing. Read-only.',
     inputSchema: {},
+    annotations: READ,
   }, wrap(async () => {
     if (!hub.current) {
       await hub.waitForDevice(6500); // longer than the app's 2s max reconnect backoff
@@ -74,16 +85,22 @@ export function registerAppTools(server, hub) {
   }));
 
   server.registerTool('app_snapshot', {
-    description: 'Compact text outline of the current screen (buttons, inputs, text, lists) with refs like [e3] to act on. Prefer this over screenshots.',
-    inputSchema: { maxLines: z.number().int().optional().describe('default 400') },
+    title: 'Screen outline',
+    description: 'Read the current screen as a compact text outline: buttons, inputs (with values), switches, text and lists, indented by nesting, each actionable element tagged with a ref like [e3] and its testID. '
+      + 'This is the cheapest way to see the app and the source of refs for app_tap, app_type, app_scroll and app_toggle. Use it instead of app_screenshot unless you need pixels, and instead of app_layout unless you need positions. Read-only.',
+    inputSchema: { maxLines: z.number().int().positive().optional().describe('Truncate the outline after this many lines (default 400).') },
+    annotations: READ,
   }, wrap(async ({ maxLines }) => {
     const r = await hub.call('snapshot', { maxLines });
     return text(r.text);
   }));
 
   server.registerTool('app_layout', {
-    description: 'Positions (dp, window coordinates) and font sizes of elements on the current screen. For layout checks and visual work; app_snapshot is cheaper for acting.',
-    inputSchema: { limit: z.number().int().optional().describe('max elements, default 250') },
+    title: 'Element positions and sizes',
+    description: 'List elements on the current screen with their position and size in dp (window coordinates), font size and scroll content height, one per line: role "label" [ref] x,y wxh fsN. '
+      + 'Use it to check layout: overlaps, alignment, text that is too small, content cut off. For acting on the screen app_snapshot is cheaper. Read-only.',
+    inputSchema: { limit: z.number().int().positive().optional().describe('Max elements to list (default 250).') },
+    annotations: READ,
   }, wrap(async (a) => {
     const r = await hub.call('layout', a, 30000);
     const lines = r.items.map((i) => `${i.role}${i.label ? ' "' + i.label + '"' : ''}${i.ref ? ' [' + i.ref + ']' : ''} ${i.x},${i.y} ${i.w}x${i.h}${i.fontSize ? ' fs' + i.fontSize : ''}${i.contentH ? ' content' + i.contentH : ''}`);
@@ -91,14 +108,17 @@ export function registerAppTools(server, hub) {
   }));
 
   server.registerTool('app_screenshot', {
-    description: 'JPEG screenshot of the app. Use only for visual/layout questions; app_snapshot is cheaper for finding elements. With saveTo, writes the file and returns only its path (no image tokens).',
+    title: 'Screenshot',
+    description: 'Take a JPEG screenshot of the app (needs react-native-view-shot in the app). Use it only for visual questions (colours, images, spacing, how it looks); app_snapshot is far cheaper for finding and acting on elements. '
+      + 'Returns the image, or with saveTo writes the file on this computer and returns only its path (no image tokens; overwrites an existing file). fullScroll stitches the whole scroll view into one tall image. Read-only for the app.',
     inputSchema: {
-      maxWidth: z.number().int().optional().describe('pixels, default 400'),
-      quality: z.number().optional().describe('0-1, default 0.6'),
-      saveTo: z.string().optional().describe('file path (.jpg) to save instead of returning the image'),
-      area: z.enum(['auto', 'window']).optional().describe('auto (default) = visible screen; window = whole window incl. overlays'),
-      fullScroll: z.boolean().optional().describe('capture the whole content of the main scroll view as one tall image'),
+      maxWidth: z.number().int().positive().optional().describe('Image width in pixels (default 400). Larger costs more tokens.'),
+      quality: z.number().positive().max(1).optional().describe('JPEG quality 0.1-1 (default 0.6).'),
+      saveTo: z.string().optional().describe('Path of a .jpg file on this computer to write instead of returning the image; folders are created.'),
+      area: z.enum(['auto', 'window']).optional().describe('"auto" (default) the visible screen; "window" the whole window including modals and overlays.'),
+      fullScroll: z.boolean().optional().describe('Capture the entire content of the main scroll view as one tall image (default false).'),
     },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, wrap(async ({ saveTo, fullScroll, ...a }) => {
     if (fullScroll) {
       const s = await hub.call('capture_scroll', a, 60000);
@@ -119,75 +139,115 @@ export function registerAppTools(server, hub) {
     return { content: [{ type: 'image', data: r.base64, mimeType: r.mime }] };
   }));
 
+  // ---------- acting on the app ----------
   server.registerTool('app_batch', {
-    description: 'Run several actions in one call (fastest way to fill forms or walk a flow). Returns the screen once at the end. Steps: {action:"tap"|"type"|"scroll"|"toggle"|"navigate"|"wait"|"dismiss_keyboard", ...that tool\'s args}.',
+    title: 'Run several actions',
+    description: 'Run up to 30 actions in order in one call: the fastest way to fill a form or walk a known flow. Each step is {action, ...the same arguments as that tool}, where action is "tap", "type", "scroll", "toggle", "navigate", "wait" or "dismiss_keyboard". '
+      + 'Example: [{action:"type", testID:"email", value:"a@b.co"}, {action:"tap", text:"Sign in"}, {action:"wait", text:"Welcome"}]. '
+      + 'Stops at the first failing step and says which. Steps can submit forms or trigger app actions, same as the single tools. ' + RETURNS_ACTION.replace('a confirmation', 'a confirmation (screen reported once, at the end)'),
     inputSchema: {
-      steps: z.array(z.object({ action: z.string() }).passthrough()).min(1).max(30),
+      steps: z.array(z.object({ action: z.enum(['tap', 'type', 'scroll', 'toggle', 'navigate', 'wait', 'dismiss_keyboard']).describe('Which action this step runs.') }).passthrough()).min(1).max(30)
+        .describe('Steps to run in order; each also carries that action\'s own arguments (ref/testID/text, value, direction, path, ...).'),
       ...after,
     },
+    annotations: act({ destructiveHint: true }),
   }, wrap(async (a) => {
     const r = await hub.call('batch', a, 60000 + a.steps.length * 5000);
     return formatAction(r, `Ran ${a.steps.length} steps.`);
   }));
 
   server.registerTool('app_tap', {
-    description: 'Press a button/pressable element. Returns what changed on screen plus any new errors.',
-    inputSchema: { ...target, long: z.boolean().optional().describe('long press'), ...after },
+    title: 'Tap',
+    description: 'Press a button or other pressable element by calling its onPress (or onLongPress), like a finger tap. ' + TARGET_NOTE + ' '
+      + 'The press runs the app\'s own handler, which may submit, delete or send data, so check what a button does before pressing anything irreversible. '
+      + 'For switches use app_toggle; for text fields use app_type. ' + RETURNS_ACTION,
+    inputSchema: { ...target, long: z.boolean().optional().describe('Long-press (onLongPress) instead of a tap (default false).'), ...after },
+    annotations: act({ destructiveHint: true }),
   }, wrap(async (a) => formatAction(await hub.call('tap', a), 'Tapped.')));
 
   server.registerTool('app_type', {
-    description: 'Set text in an input (replaces by default). Target by ref, testID, or placeholder text.',
+    title: 'Type into an input',
+    description: 'Set the text of a TextInput, firing onChangeText like real typing (no keyboard needed). Replaces the current text unless append=true. ' + TARGET_NOTE + ' (text matches the placeholder or label.) '
+      + 'submit=true also fires onSubmitEditing, which may submit the form. ' + RETURNS_ACTION,
     inputSchema: {
       ...target,
-      value: z.string(),
-      append: z.boolean().optional(),
-      submit: z.boolean().optional().describe('fire onSubmitEditing (like pressing enter)'),
+      value: z.string().describe('Text to put in the input.'),
+      append: z.boolean().optional().describe('Add to the end of the current text instead of replacing it (default false).'),
+      submit: z.boolean().optional().describe('Fire onSubmitEditing afterwards, like pressing Enter (default false).'),
       ...after,
     },
+    annotations: act({ idempotentHint: true }),
   }, wrap(async (a) => formatAction(await hub.call('type', a), 'Typed.')));
 
   server.registerTool('app_scroll', {
-    description: 'Scroll a list/ScrollView (first one on screen if no target).',
+    title: 'Scroll',
+    description: 'Scroll a ScrollView, FlatList or SectionList to reveal more content. Without a target it scrolls the first scrollable view on screen. '
+      + '"down"/"up"/"left"/"right" move by one page (about 70% of the screen); "top"/"bottom" jump to the start or end. Only moves the view, changes no data. ' + RETURNS_ACTION,
     inputSchema: {
       ...target,
-      direction: z.enum(['down', 'up', 'left', 'right', 'top', 'bottom']).optional(),
-      amount: z.number().optional().describe('pixels, default ~70% of screen'),
+      direction: z.enum(['down', 'up', 'left', 'right', 'top', 'bottom']).optional().describe('Where to go (default "down": reveals content below).'),
+      amount: z.number().min(1).optional().describe('Distance in pixels for down/up/left/right (default about 70% of the screen).'),
       ...after,
     },
+    annotations: act(),
   }, wrap(async (a) => formatAction(await hub.call('scroll', a), 'Scrolled.')));
 
   server.registerTool('app_toggle', {
-    description: 'Flip a Switch (or set it with value).',
-    inputSchema: { ...target, value: z.boolean().optional(), ...after },
+    title: 'Flip a switch',
+    description: 'Change a Switch by calling its onValueChange: flips it, or sets it to value when given (setting a value is idempotent). ' + TARGET_NOTE + ' '
+      + 'The app\'s handler runs, so the setting may be saved immediately. For buttons use app_tap. ' + RETURNS_ACTION,
+    inputSchema: { ...target, value: z.boolean().optional().describe('Desired state: true = on, false = off (default: flip the current state).'), ...after },
+    annotations: act(),
   }, wrap(async (a) => formatAction(await hub.call('toggle', a), 'Toggled.')));
 
   server.registerTool('app_navigate', {
-    description: 'Open a route (expo-router path like "/settings") or a full deep link.',
-    inputSchema: { path: z.string(), replace: z.boolean().optional().describe('replace the current screen instead of pushing (keeps the stack shallow)'), ...after },
+    title: 'Go to a screen',
+    description: 'Jump straight to a screen: an expo-router path like "/settings" or "/product/42" (needs router passed to <AgentBridge />), or a full deep link "myapp://…". '
+      + 'Pushes the screen onto the stack; replace=true swaps the current one. Faster than tapping through menus; changes no data. ' + RETURNS_ACTION,
+    inputSchema: {
+      path: z.string().describe('expo-router path ("/settings") or full deep link URL.'),
+      replace: z.boolean().optional().describe('Replace the current screen instead of pushing a new one (default false; keeps the back stack shallow).'),
+      ...after,
+    },
+    annotations: act({ idempotentHint: true }),
   }, wrap(async (a) => formatAction(await hub.call('navigate', a), 'Navigated.')));
 
   server.registerTool('app_wait', {
-    description: 'Wait until text or a testID appears (or disappears with gone=true). Cheaper than polling snapshots.',
+    title: 'Wait for text',
+    description: 'Wait until some text or a testID appears on screen, or disappears with gone=true (spinners, loading states, toasts). Cheaper than polling app_snapshot. Give text or testID. '
+      + 'Read-only. Returns how long it took and the screen; returns an error if the timeout passes first.',
     inputSchema: {
-      text: z.string().optional(),
-      testID: z.string().optional(),
-      gone: z.boolean().optional(),
-      timeout: z.number().int().optional().describe('ms, default 5000, max 30000'),
+      text: z.string().optional().describe('Text to wait for (case-insensitive, contains).'),
+      testID: z.string().optional().describe('testID to wait for.'),
+      gone: z.boolean().optional().describe('Wait for it to disappear instead (default false).'),
+      timeout: z.number().int().positive().optional().describe('Max milliseconds to wait (default 5000, max 30000).'),
     },
+    annotations: READ,
   }, wrap(async (a) => {
     const r = await hub.call('wait', a, (a.timeout || 5000) + 5000);
     return text(`Condition met after ${r.ms}ms.` + (r.snapshot ? '\n' + formatScreen(r.snapshot) : ''));
   }));
 
+  server.registerTool('app_dismiss_keyboard', {
+    title: 'Hide the keyboard',
+    description: 'Hide the on-screen keyboard (Keyboard.dismiss) so it stops covering buttons. Typed text is kept and nothing is submitted. Returns a confirmation.',
+    inputSchema: {},
+    annotations: act({ idempotentHint: true }),
+  }, wrap(async () => { await hub.call('dismiss_keyboard'); return text('Keyboard dismissed.'); }));
+
+  // ---------- debugging ----------
   server.registerTool('app_logs', {
-    description: 'Console logs and JS errors captured in the app.',
+    title: 'Console logs and errors',
+    description: 'Read console output and JavaScript errors captured inside the app (the last 300 entries, each cut to 2000 chars), one per line: time LEVEL message, then a cursor. '
+      + 'Pass that cursor as since next time to see only new entries. Read-only unless clear=true, which empties the captured logs and network requests (the app itself is unaffected).',
     inputSchema: {
-      level: z.enum(['log', 'info', 'warn', 'error', 'debug']).optional().describe('"error" = errors only, "warn" = warnings and errors'),
-      search: z.string().optional(),
-      since: z.number().int().optional().describe('only entries after this cursor (returned as "cursor")'),
-      limit: z.number().int().optional().describe('default 50'),
-      clear: z.boolean().optional(),
+      level: z.enum(['log', 'info', 'warn', 'error', 'debug']).optional().describe('"error" = errors only, "warn" = warnings and errors, "log"/"info"/"debug" = only that level (default: everything).'),
+      search: z.string().optional().describe('Only entries whose message contains this text (case-sensitive).'),
+      since: z.number().int().optional().describe('Only entries after this cursor (the "cursor" value from a previous call).'),
+      limit: z.number().int().positive().optional().describe('Max entries, newest kept (default 50).'),
+      clear: z.boolean().optional().describe('Empty the captured logs and network requests after reading (default false).'),
     },
+    annotations: READ,
   }, wrap(async (a) => {
     const r = await hub.call('logs', a);
     const lines = r.logs.map((l) => `${fmtTime(l.t)} ${l.level.toUpperCase()} ${l.msg}`);
@@ -195,14 +255,17 @@ export function registerAppTools(server, hub) {
   }));
 
   server.registerTool('app_network', {
-    description: 'HTTP requests made by the app (fetch/XHR) with status, timing and truncated bodies.',
+    title: 'Network requests',
+    description: 'List HTTP requests the app made through fetch or XMLHttpRequest (the last 150), one per line: time METHOD url -> status or error, duration; optionally with truncated request and response bodies. Ends with a cursor for since. '
+      + 'Use it to debug failing API calls, slow requests or wrong payloads. Read-only.',
     inputSchema: {
-      failedOnly: z.boolean().optional(),
-      search: z.string().optional().describe('substring of URL'),
-      since: z.number().int().optional(),
-      limit: z.number().int().optional().describe('default 30'),
-      bodies: z.boolean().optional().describe('include request/response bodies (default false)'),
+      failedOnly: z.boolean().optional().describe('Only requests that failed or returned 4xx/5xx (default false).'),
+      search: z.string().optional().describe('Only requests whose URL contains this text.'),
+      since: z.number().int().optional().describe('Only requests after this cursor (from a previous call).'),
+      limit: z.number().int().positive().optional().describe('Max requests, newest kept (default 30).'),
+      bodies: z.boolean().optional().describe('Include truncated request and response bodies (default false; can be long).'),
     },
+    annotations: READ,
   }, wrap(async (a) => {
     const r = await hub.call('network', a);
     const lines = r.requests.map((q) => {
@@ -217,13 +280,19 @@ export function registerAppTools(server, hub) {
   }));
 
   server.registerTool('app_eval', {
-    description: 'Run JavaScript inside the app (dev only) and return the JSON result. Expression or statements with return. `bridge` and `RN` (react-native) are in scope.',
-    inputSchema: { code: z.string() },
+    title: 'Run JavaScript in the app',
+    description: 'Run JavaScript inside the running app and return the result as JSON (promises are awaited). Pass an expression ("RN.Dimensions.get(\'window\')") or statements ending with return. `bridge` (the agent bridge) and `RN` (react-native) are in scope. '
+      + 'Development builds only; the app can turn it off with allowEval={false}. The code runs with the app\'s full access, so it can change app state or storage: prefer the other tools and use this for inspection.',
+    inputSchema: { code: z.string().describe('JavaScript expression, or statements with a return.') },
+    annotations: act({ destructiveHint: true }),
   }, wrap(async (a) => text((await hub.call('eval', a)).value)));
 
   server.registerTool('app_reload', {
-    description: 'Reload the JS bundle (like pressing r in Metro).',
+    title: 'Reload the JS bundle',
+    description: 'Reload the app\'s JavaScript bundle, like pressing r in Metro, and wait up to 90 s for it to reconnect. Use after changing code when Fast Refresh did not pick it up. '
+      + 'In-memory state (form input, navigation stack) is reset; stored data is kept. Returns "Reloaded and reconnected" or why it did not happen.',
     inputSchema: {},
+    annotations: act({ idempotentHint: true }),
   }, wrap(async () => {
     const before = await hub.waitForDevice(6500);
     if (!before) throw new Error(hub.notConnectedHelp());
@@ -241,14 +310,15 @@ export function registerAppTools(server, hub) {
     return text('Reload did not happen within 90s; the app is still running the old code.' + (hint || ' Check the Metro terminal for bundling errors, or reload manually.'));
   }));
 
-  server.registerTool('app_dismiss_keyboard', {
-    description: 'Hide the on-screen keyboard.',
-    inputSchema: {},
-  }, wrap(async () => { await hub.call('dismiss_keyboard'); return text('Keyboard dismissed.'); }));
-
   server.registerTool('device_key', {
-    description: `Press a hardware/system key on an Android device via adb (USB or Wi-Fi debugging): ${Object.keys(KEYS).join(', ')}.`,
-    inputSchema: { key: z.enum(Object.keys(KEYS)), repeat: z.number().int().min(1).max(20).optional() },
+    title: 'Press a hardware key (Android)',
+    description: `Press a hardware or system key on an Android phone or emulator through adb (needs USB debugging or wireless debugging; iOS is not supported). Keys: ${Object.keys(KEYS).join(', ')}. `
+      + '"back" is the Android back button, "home" leaves the app (it keeps running), "power" turns the screen off. Nothing is deleted. Returns a confirmation.',
+    inputSchema: {
+      key: z.enum(Object.keys(KEYS)).describe('Which key to press.'),
+      repeat: z.number().int().min(1).max(20).optional().describe('Press it this many times (default 1), e.g. volume_down x5.'),
+    },
+    annotations: act(),
   }, wrap(async ({ key, repeat }) => { await pressKey(key, repeat || 1); return text(`Pressed ${key}${repeat > 1 ? ' x' + repeat : ''}.`); }));
 
 }
