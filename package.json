@@ -1,7 +1,7 @@
 {
   "name": "expo-mcp-bridge",
   "mcpName": "io.github.Rudrasamadhiya/expo-mcp-bridge",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Let AI agents (Claude Code, Cursor, Antigravity) see and drive your Expo / React Native app on a real phone: snapshot, tap, type, scroll, screenshots, logs and network over MCP.",
   "keywords": [
     "expo",

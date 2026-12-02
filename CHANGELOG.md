@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- Clearer tool descriptions: `app_dismiss_keyboard` says when to use it, `app_logs` and `app_network` point to each other, and `app_network` notes that native image loading isn't captured.
+- No behaviour changes.
+
 ## 1.0.0
 
 - **First stable release.** Tool names, arguments, the `<AgentBridge />` props and the CLI are now stable and follow semantic versioning.

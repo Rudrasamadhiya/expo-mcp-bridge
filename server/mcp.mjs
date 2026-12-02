@@ -230,7 +230,8 @@ export function registerAppTools(server, hub) {
 
   server.registerTool('app_dismiss_keyboard', {
     title: 'Hide the keyboard',
-    description: 'Hide the on-screen keyboard (Keyboard.dismiss) so it stops covering buttons. Typed text is kept and nothing is submitted. Returns a confirmation.',
+    description: 'Hide the on-screen keyboard (Keyboard.dismiss). Use it after app_type when the keyboard covers a button you need to tap or a screenshot should show the full screen. '
+      + 'Typed text is kept and nothing is submitted; to submit a field use app_type with submit=true instead. Inside app_batch use the step {action:"dismiss_keyboard"}. Returns a confirmation.',
     inputSchema: {},
     annotations: act({ idempotentHint: true }),
   }, wrap(async () => { await hub.call('dismiss_keyboard'); return text('Keyboard dismissed.'); }));
@@ -239,6 +240,7 @@ export function registerAppTools(server, hub) {
   server.registerTool('app_logs', {
     title: 'Console logs and errors',
     description: 'Read console output and JavaScript errors captured inside the app (the last 300 entries, each cut to 2000 chars), one per line: time LEVEL message, then a cursor. '
+      + 'Use it to debug crashes, red screens and unexpected behaviour; for failed API calls use app_network. Action tools already report new errors they cause, so call this for the full context. '
       + 'Pass that cursor as since next time to see only new entries. Read-only unless clear=true, which empties the captured logs and network requests (the app itself is unaffected).',
     inputSchema: {
       level: z.enum(['log', 'info', 'warn', 'error', 'debug']).optional().describe('"error" = errors only, "warn" = warnings and errors, "log"/"info"/"debug" = only that level (default: everything).'),
@@ -257,7 +259,7 @@ export function registerAppTools(server, hub) {
   server.registerTool('app_network', {
     title: 'Network requests',
     description: 'List HTTP requests the app made through fetch or XMLHttpRequest (the last 150), one per line: time METHOD url -> status or error, duration; optionally with truncated request and response bodies. Ends with a cursor for since. '
-      + 'Use it to debug failing API calls, slow requests or wrong payloads. Read-only.',
+      + 'Use it to debug failing API calls, slow requests or wrong payloads; for JavaScript errors and console output use app_logs. Read-only. Requests made by native modules outside fetch/XHR (e.g. image loading) are not captured.',
     inputSchema: {
       failedOnly: z.boolean().optional().describe('Only requests that failed or returned 4xx/5xx (default false).'),
       search: z.string().optional().describe('Only requests whose URL contains this text.'),
