@@ -196,7 +196,7 @@ test('refs stay stable and actions return small diffs', async () => {
   const full = (await call('app_snapshot')).text;
   const ref = full.match(/switch "Dark mode" value="\w+" \[(e\d+)\]/)[1];
   const r = await call('app_tap', { text: 'icon:eye' }); // toggles eye <-> eye-off every time
-  assert.match(r.text, /Changes \(\+ added, - removed\):/);
+  assert.match(r.text, /Changes \(\+ added, - removed, ~ changed\):/);
   assert.match(r.text, /\+ +button "icon:eye(-off)?"/);
   assert.match(r.text, /- +button "icon:eye(-off)?"/);
   assert.match(r.text, /~ +input "Password" value="[^"]*" (\(secure\) )?\[e\d+\]/, 'same-ref change sent once with ~');

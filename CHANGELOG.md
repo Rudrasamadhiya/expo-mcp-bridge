@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Action results now label their change markers as `(+ added, - removed, ~ changed)`; `~` marks an element whose state changed (a flipped switch, an input with new text).
+- The `ref` argument description now says refs stay stable across snapshots while the element is on screen (it wrongly said they change with the screen).
+
 ## 1.0.1
 
 - Clearer tool descriptions: `app_dismiss_keyboard` says when to use it, `app_logs` and `app_network` point to each other, and `app_network` notes that native image loading isn't captured.
