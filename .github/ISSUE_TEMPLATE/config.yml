@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or idea to discuss
+    url: https://github.com/Rudrasamadhiya/expo-mcp-bridge/discussions
+    about: Not sure it's a bug? Ask here first.

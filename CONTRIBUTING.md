@@ -2,6 +2,18 @@
 
 Thanks for helping! Bug reports, fixes and new tools are all welcome.
 
+## How changes get in
+
+`main` is protected: every change, including the maintainer's, goes through a pull request.
+
+1. **Find or open an issue (recommended).** Look for [`good first issue`](https://github.com/Rudrasamadhiya/expo-mcp-bridge/labels/good%20first%20issue) and [`help wanted`](https://github.com/Rudrasamadhiya/expo-mcp-bridge/labels/help%20wanted). Comment that you're taking it so nobody duplicates work. Small fixes (typos, docs) can skip the issue.
+2. **Fork and branch.** Name the branch after the change, e.g. `fix/tap-offset` or `feat/new-tool`.
+3. **Open a pull request** against `main`. The template asks for a linked issue (`Closes #123`); it's optional but helps track progress.
+4. **CI must pass** on Linux, macOS and Windows, and review comments must be resolved.
+5. **Squash merge.** The maintainer merges; your commits become one commit with you as the author.
+
+Dependency updates come from Dependabot and follow the same rules.
+
 ## Setup
 
 ```bash
@@ -42,4 +54,4 @@ npx expo start --clear     # --clear is needed after reinstalling, or Metro can'
 
 1. Bump `version` in `package.json`. Client and server both read it from there.
 2. Add an entry to `CHANGELOG.md`.
-3. `npm test && npm publish`, then tag: `git tag v<version> && git push --tags`.
+3. Open a PR with those changes; after it merges, `npm publish` and create a GitHub release `v<version>`.
