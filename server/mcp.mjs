@@ -15,7 +15,7 @@ const { version: VERSION } = createRequire(import.meta.url)('../package.json');
 const log = (...a) => process.stderr.write('[expo-mcp-bridge] ' + a.join(' ') + '\n');
 
 const target = {
-  ref: z.string().optional().describe('Element ref from the latest app_snapshot, e.g. "e4" (most reliable; refs change when the screen changes).'),
+  ref: z.string().optional().describe('Element ref from app_snapshot or an action\'s changes, e.g. "e4" (most reliable). A ref keeps pointing at the same element across snapshots for as long as that element is on screen, so you do not need to re-snapshot after each action.'),
   testID: z.string().optional().describe('The element\'s testID prop, e.g. "login-button".'),
   text: z.string().optional().describe('Visible label or placeholder; exact match first, then case-insensitive contains.'),
 };
@@ -24,7 +24,7 @@ const after = {
   snapshot: z.boolean().optional().describe('Report the screen after the action (default true). Set false to save tokens.'),
   full: z.boolean().optional().describe('Return the full screen outline instead of only what changed (default false).'),
 };
-const RETURNS_ACTION = 'Returns a confirmation, what changed on screen (+ added, - removed lines), and any new JS errors or failed network requests the action caused.';
+const RETURNS_ACTION = 'Returns a confirmation, what changed on screen ("+" added, "-" removed, "~" same element in a new state, e.g. a switch that flipped or an input with new text), and any new JS errors or failed network requests the action caused.';
 
 // MCP tool annotations: tell clients what a tool does to the world.
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -40,7 +40,7 @@ function fail(err) {
 
 function formatScreen(s) {
   if (s.unchanged) return 'Screen unchanged.';
-  if (s.diff != null) return 'Changes (+ added, - removed):\n' + s.diff;
+  if (s.diff != null) return 'Changes (+ added, - removed, ~ changed):\n' + s.diff;
   return 'Screen:\n' + s.text;
 }
 
